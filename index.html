@@ -411,6 +411,32 @@ function viewStatus(l,i){
   const u=l[0].profiles||{},own=l[0].user_id===me.id;
   const bars=h('div',{class:'svb'},l.map(()=>h('i'))),m=h('div',{class:'svm'}),head=h('div',{style:'display:flex;gap:10px;align-items:center;padding:10px 12px'});
   const sv=h('div',{class:'sv'},bars,head,m),close=()=>sv.remove();
+  if(!own){
+    const EMO=['😍','😂','😮','😢','🙏','👏','🎉','💯'];
+    const inp=h('input',{placeholder:'Reply...',maxlength:'500',style:'flex:1;min-width:0;border:0;border-radius:99px;background:rgba(255,255,255,.14);color:#fff'});
+    const sendB=h('button',{class:'pill'},'Send'),panel=h('div',{style:'display:none;max-height:38vh;overflow-y:auto;padding:8px 4px'}),sent=h('div',{style:'text-align:center;font-size:13px;min-height:18px;color:#9be7b0'});
+    const quoteOf=()=>{const t=l[i];return t.media_type==='video'?'video':t.media_type==='image'?'photo':'“'+(t.body||'').slice(0,40)+'”'};
+    const post=async p=>{
+      try{
+        const {data:cid,error:e0}=await db.rpc('start_chat',{other:l[i].user_id});if(e0)throw e0;
+        if(p.sticker){await prepSticker(p.sticker);p={body:p.sticker.hash,kind:'sticker'}}
+        const {error}=await db.from('messages').insert({conversation_id:cid,sender_id:me.id,body:p.body,kind:p.kind||'text',quote:quoteOf()});if(error)throw error;
+        sent.textContent='Sent ✓';setTimeout(()=>{sent.textContent=''},2500);panel.style.display='none';inp.value='';inp.blur();
+      }catch(e){sent.textContent='Could not send: '+(e.message||'')}
+    };
+    const showEmoji=()=>{panel.style.display='block';panel.replaceChildren(h('div',{style:'text-align:center;font-size:13px;opacity:.8;margin-bottom:6px'},'Tap to send'),h('div',{style:'display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center'},EMO.map(x=>h('button',{class:'tb',style:'font-size:34px;color:#fff','aria-label':'React '+x,onclick:()=>post({body:x})},x))))};
+    const showStk=async()=>{
+      panel.style.display='block';let all=[];try{all=await IDB.all()}catch(x){}all.sort((a,b)=>b.at-a.at);
+      panel.replaceChildren(all.length?h('div',{class:'stg'},all.map(st=>h('button',{class:'tb',style:'display:block','aria-label':'Send sticker',onclick:()=>post({sticker:st})},h('img',{src:URL.createObjectURL(st.blob),alt:'',style:'width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block'})))):h('p',{style:'text-align:center;opacity:.8'},'No stickers yet. Make some with the sticker button in any chat.'));
+    };
+    const sendText=()=>{const t=inp.value.trim();if(t)post({body:t})};
+    sendB.onclick=sendText;inp.onkeydown=ev=>{if(ev.key==='Enter')sendText()};inp.onfocus=()=>{panel.style.display='none'};
+    var foot=h('div',{style:'background:#000;padding:6px 12px calc(8px + env(safe-area-inset-bottom,0px))'},sent,panel,
+      h('div',{style:'display:flex;gap:8px;align-items:center'},
+        h('button',{class:'tb',style:'font-size:26px;color:#fff','aria-label':'Emoji reactions',onclick:showEmoji},'😊'),
+        h('button',{class:'tb',style:'font-size:24px;color:#fff','aria-label':'Stickers',onclick:showStk},'🖼'),inp,sendB));
+    sv.append(foot);
+  }
   const go=d=>{i+=d;if(i<0)i=0;if(i>=l.length)return close();show()};
   const show=async()=>{
     const s=l[i];[...bars.children].forEach((b,k)=>{b.className=k<=i?'on':''});
@@ -477,15 +503,16 @@ async function chatView(body){
   };
   await load();tm=setInterval(()=>{if(!document.querySelector('.th'))load()},3000);
 }
-function bubble(m){
-  if(m.kind==='sticker')return stickerBubble(m);
+function bubble(m,other){
+  if(m.kind==='sticker')return stickerBubble(m,other);
   const mine=m.sender_id===me.id,exp=m.expires_at&&new Date(m.expires_at)<=new Date(),c=[];
+  if(m.quote)c.push(quoteCard(m,other));
   if(m.media_path&&!exp){
     if(m.kind==='voice'){const au=h('audio',{controls:'',preload:'none',style:'width:220px;max-width:100%'});signed(m.media_path).then(u=>{if(u)au.src=u});c.push(au)}
     else if(m.kind==='video'){const vd=h('video',{controls:'',playsinline:'',preload:'metadata',style:'width:240px;max-width:100%;border-radius:12px;background:#000;display:block'});signed(m.media_path).then(u=>{if(u)vd.src=u});c.push(vd)}
     else{const im=h('img',{class:'pi',style:'max-height:260px;margin:0 0 4px;border:0',alt:''});signed(m.media_path).then(u=>{if(u)im.src=u});c.push(im)}
   }else if(m.expires_at)c.push(h('div',{class:'mute'},m.kind==='voice'?'🎤 Voice note expired':m.kind==='video'?'🎞 Video expired':'📷 Photo expired'));
-  if(m.body)c.push(h('div',{style:'white-space:pre-wrap'},m.body));
+  if(m.body)c.push(h('div',{style:'white-space:pre-wrap'+(/^[\p{Extended_Pictographic}\u200d\ufe0f\s]{1,12}$/u.test(m.body)?';font-size:34px;line-height:1.2':'')},m.body));
   const tick=mine?h('span',{style:'margin-left:6px;color:'+(m.read_at?'#53bdeb':'inherit')},m.delivered_at||m.read_at?'✓✓':'✓'):'';
   c.push(h('div',{class:'mute',style:'font-size:11px;text-align:right'},new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),tick));
   return h('div',{class:'bb'+(mine?' me':'')},c);
@@ -518,7 +545,7 @@ function openChat(cid,p){
     const n=ms||[],g=n.map(m=>m.id+(m.read_at?'r':m.delivered_at?'d':'s')).join();
     if(g===sig)return;sig=g;
     const low=box.scrollHeight-box.scrollTop-box.clientHeight<90;
-    box.replaceChildren(...n.map(bubble));if(tyEl)box.append(tyEl);
+    box.replaceChildren(...n.map(m=>bubble(m,fn1)));if(tyEl)box.append(tyEl);
     if(first||low)box.scrollTop=box.scrollHeight;first=false;
   };
   const typePoll=async()=>{
@@ -588,14 +615,14 @@ function toast(t,f,p){
 }
 async function watch(){
   if(!me)return;
-  const {data}=await db.from('messages').select('id,conversation_id,kind,media_path').neq('sender_id',me.id).order('id',{ascending:false}).limit(1);
+  const {data}=await db.from('messages').select('id,conversation_id,kind,media_path,quote').neq('sender_id',me.id).order('id',{ascending:false}).limit(1);
   const m=data&&data[0];
   if(lastMsg===null){lastMsg=m?m.id:0;return}
   if(!m||m.id<=lastMsg)return;lastMsg=m.id;updBadge();
   if(document.querySelector('.th[data-cid="'+m.conversation_id+'"]'))return;
   const {data:cv}=await db.from('conversations').select('user_a,user_b').eq('id',m.conversation_id).maybeSingle();if(!cv)return;
   const {data:p}=await db.from('profiles').select('id,username,full_name,role,avatar_url').eq('id',cv.user_a===me.id?cv.user_b:cv.user_a).maybeSingle();if(!p)return;
-  toast(nm(p).split(' ')[0]+(m.kind==='voice'?' sent a voice note':m.kind==='sticker'?' sent a sticker':m.kind==='video'?' sent a video':m.media_path?' sent a photo':' sent a message'),()=>openChat(m.conversation_id,p),p);
+  toast(nm(p).split(' ')[0]+(m.quote?' replied to your status':m.kind==='voice'?' sent a voice note':m.kind==='sticker'?' sent a sticker':m.kind==='video'?' sent a video':m.media_path?' sent a photo':' sent a message'),()=>openChat(m.conversation_id,p),p);
 }
 
 /* ---------- owner / admin panel ---------- */
@@ -955,14 +982,14 @@ function stickerMenu(hash,mine){
     }),msg);
   document.body.append(ov);
 }
-function stickerBubble(m){
+function stickerBubble(m,other){
   const mine=m.sender_id===me.id,url=SUPABASE_URL+'/storage/v1/object/public/stickers/'+m.body+'.jpg';
   const im=h('img',{alt:'Sticker',style:'width:150px;height:150px;border-radius:14px;display:block;object-fit:cover;background:var(--card);cursor:pointer'});
   IDB.get(m.body).then(v=>{im.src=v?URL.createObjectURL(v.blob):url}).catch(()=>{im.src=url});
   im.onerror=()=>im.replaceWith(h('div',{class:'mute'},'🖼 Sticker no longer available'));
   im.onclick=()=>stickerMenu(m.body,mine);
   const tick=mine?h('span',{style:'margin-left:6px;color:'+(m.read_at?'#53bdeb':'inherit')},m.delivered_at||m.read_at?'✓✓':'✓'):'';
-  return h('div',{style:'align-self:'+(mine?'flex-end':'flex-start')+';margin:3px 12px'},im,
+  return h('div',{style:'align-self:'+(mine?'flex-end':'flex-start')+';margin:3px 12px'},m.quote?quoteCard(m,other):'',im,
     h('div',{class:'mute',style:'font-size:11px;text-align:right'},new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),tick));
 }
 
@@ -1064,6 +1091,22 @@ async function encodeClip(url,s,e,onP){
   const type=(mt||'video/webm').split(';')[0],blob=new Blob(chunks,{type});
   if(blob.size<2000)throw new Error('empty');
   return {blob,type};
+}
+
+/* ---------- replies to statuses ---------- */
+function quoteCard(m,other){
+  const mine=m.sender_id===me.id,q=m.quote,qt=q==='video'?'🎞 Video':q==='photo'?'📷 Photo':q;
+  return h('div',{style:'border-left:4px solid var(--grn);background:rgba(255,255,255,.1);border-radius:8px;padding:6px 10px;margin-bottom:6px;max-width:260px'},
+    h('div',{style:'font-weight:700;font-size:13px'},(mine?(other||'They'):'You')+' · Status'),
+    h('div',{style:'font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'},qt));
+}
+async function prepSticker(st){
+  const {data:state,error:e1}=await db.rpc('ensure_sticker',{shash:st.hash});if(e1)throw e1;
+  if(state==='upload'){
+    const {error:ue}=await db.storage.from('stickers').upload(st.hash+'.jpg',st.blob,{contentType:'image/jpeg',cacheControl:'31536000'});
+    if(ue&&!/exist|duplicate/i.test(ue.message||''))throw ue;
+    const {error:e2}=await db.rpc('sticker_uploaded',{shash:st.hash});if(e2)throw e2;
+  }
 }
 
 db.auth.getSession().then(({data:{session}})=>session?loadMe():authView());
